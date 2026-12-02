@@ -315,7 +315,9 @@ def log_results(
         )
         dead = sum((counts[m] == 0).sum().item() for m in modules)
         print(f"Number of dead features: {dead}")
-        print(f"Number of interpreted live features: {len(latent_df)}")
+        # latent_df has one row per scored example, so count distinct latents
+        n_interpreted = latent_df.groupby(["module", "latent_idx"]).ngroups
+        print(f"Number of interpreted live features: {n_interpreted}")
 
         # Load constructor config for run
         with open(scores_path.parent / "run_config.json", "r") as f:
