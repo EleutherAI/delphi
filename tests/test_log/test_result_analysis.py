@@ -157,3 +157,33 @@ def test_result_analysis_imports_without_plotly(monkeypatch):
 
     analysis = importlib.import_module("delphi.log.result_analysis")
     assert callable(analysis.log_results)
+
+
+def test_import_plotly_without_kaleido_scope(monkeypatch):
+    """plotly >= 7 removed `plotly.io.kaleido.scope` (Kaleido v0 support), so
+    `import_plotly()` must not assume it exists."""
+    import pytest
+
+    pio = pytest.importorskip("plotly.io")
+    from delphi.log.result_analysis import import_plotly
+
+    monkeypatch.delattr(pio.kaleido, "scope", raising=False)
+
+    px = import_plotly()
+    assert callable(px.scatter)
+
+
+def test_import_plotly_disables_mathjax_with_kaleido_scope(monkeypatch):
+    """Where the Kaleido v0 scope exists, the MathJax workaround still applies."""
+    import types
+
+    import pytest
+
+    pio = pytest.importorskip("plotly.io")
+    from delphi.log.result_analysis import import_plotly
+
+    scope = types.SimpleNamespace(mathjax="https://cdn.example/mathjax.js")
+    monkeypatch.setattr(pio.kaleido, "scope", scope, raising=False)
+
+    import_plotly()
+    assert scope.mathjax is None
