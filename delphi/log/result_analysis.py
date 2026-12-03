@@ -33,7 +33,12 @@ def import_plotly():
             "Please install it using `pip install plotly`, "
             "or install the `[visualize]` extra."
         )
-    pio.kaleido.scope.mathjax = None  # https://github.com/plotly/plotly.py/issues/3469
+    # https://github.com/plotly/plotly.py/issues/3469 (Kaleido v0 "Loading MathJax"
+    # box in PDFs). plotly >= 7 removed `pio.kaleido.scope` together with Kaleido v0
+    # support, so only apply the workaround where the scope still exists.
+    scope = getattr(pio.kaleido, "scope", None)
+    if scope is not None:
+        scope.mathjax = None
     return px
 
 
