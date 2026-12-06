@@ -162,6 +162,21 @@ def pool_centered_activation_windows(
     temp_tensor = torch.zeros(len(unique_ctx_indices), ctx_len, dtype=activations.dtype)
     temp_tensor[inverses, index_within_ctx] = activations
 
+    # Every window with activity, sorted by index. Neighbours are looked up here
+    # because they may themselves be dropped below (batch edges).
+    active_order = torch.argsort(unique_ctx_indices)
+    active_windows = unique_ctx_indices[active_order]
+    active_activations = temp_tensor[active_order]
+
+    def window_activations(indices: Tensor) -> Tensor:
+        pos = torch.searchsorted(active_windows, indices).clamp(
+            max=len(active_windows) - 1
+        )
+        found = active_windows[pos] == indices
+        out = torch.zeros(len(indices), ctx_len, dtype=activations.dtype)
+        out[found] = active_activations[pos[found]]
+        return out
+
     unique_ctx_indices = unique_ctx_indices[sorted_indices]
     temp_tensor = temp_tensor[sorted_indices]
 
@@ -189,27 +204,14 @@ def pool_centered_activation_windows(
         [tokens[prev_indices], tokens[unique_ctx_indices], tokens[next_indices]], dim=1
     )  # Shape: [n_windows, ctx_len*3]
 
-    # Create tensor for all activations
-    final_tensor = torch.zeros((n_windows, ctx_len * 3), dtype=activations.dtype)
-    final_tensor[:, ctx_len : ctx_len * 2] = (
-        temp_tensor  # Set current window activations
-    )
-
-    # Set previous window activations where available
-    prev_mask = torch.isin(prev_indices, unique_ctx_indices)
-    if prev_mask.any():
-        prev_locations = torch.where(
-            unique_ctx_indices.unsqueeze(1) == prev_indices.unsqueeze(0)
-        )[1]
-        final_tensor[prev_mask, :ctx_len] = temp_tensor[prev_locations]
-
-    # Set next window activations where available
-    next_mask = torch.isin(next_indices, unique_ctx_indices)
-    if next_mask.any():
-        next_locations = torch.where(
-            unique_ctx_indices.unsqueeze(1) == next_indices.unsqueeze(0)
-        )[1]
-        final_tensor[next_mask, ctx_len * 2 :] = temp_tensor[next_locations]
+    final_tensor = torch.cat(
+        [
+            window_activations(prev_indices),
+            temp_tensor,
+            window_activations(next_indices),
+        ],
+        dim=1,
+    )  # Shape: [n_windows, ctx_len*3]
 
     # Find max activation indices
     max_activation_indices = torch.argmax(temp_tensor, dim=1) + ctx_len

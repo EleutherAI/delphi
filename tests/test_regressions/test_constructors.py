@@ -4,7 +4,11 @@ from transformers import PreTrainedTokenizer
 
 from delphi.config import ConstructorConfig
 from delphi.latents import Latent, LatentRecord
-from delphi.latents.constructors import constructor, random_non_activating_windows
+from delphi.latents.constructors import (
+    constructor,
+    pool_centered_activation_windows,
+    random_non_activating_windows,
+)
 from delphi.latents.latents import ActivationData
 
 
@@ -124,3 +128,18 @@ def test_centered_constructor_without_interior_windows_returns_none():
         Tokenizer(),
     )
     assert item is None
+
+
+def test_centered_windows_keep_activations_of_neighbouring_edge_windows():
+    # Four windows of four tokens form one batch, so windows 0 and 3 sit at the
+    # batch edges and cannot be centred themselves, but their activations still
+    # fall inside the centred windows built around windows 1 and 2.
+    tokens = torch.arange(16).reshape(4, 4)
+    ctx_indices = torch.tensor([0, 1, 2])
+    index_within_ctx = torch.tensor([3, 1, 0])
+    activations = torch.tensor([2.0, 5.0, 3.0])
+    token_windows, activation_windows = pool_centered_activation_windows(
+        activations, tokens, 4, ctx_indices, index_within_ctx, 4
+    )
+    assert token_windows.tolist() == [[2, 3, 4, 5], [5, 6, 7, 8]]
+    assert activation_windows.tolist() == [[0, 2, 0, 5], [5, 0, 0, 3]]
