@@ -39,11 +39,15 @@ def split_quantiles(
     spread over the quantiles so the total is n_samples rather than the nearest
     multiple below it. A request smaller than n_quantiles therefore takes one
     example from that many quantiles instead of none from any.
+
+    The examples are split with the same cumulative bounds, so the
+    len(examples) % n_quantiles weakest examples belong to a quantile instead
+    of to none, and fewer examples than n_quantiles still leave some to sample.
     """
     random.seed(seed)
 
     excluded_ids = {id(example) for example in exclude or []}
-    quantile_size = len(examples) // n_quantiles
+    n_examples = len(examples)
     samples: list[ActivatingExample] = []
     for i in range(n_quantiles):
         # Cumulative counts, so the n_samples % n_quantiles extra samples land in
@@ -52,10 +56,13 @@ def split_quantiles(
             n_samples * i
         ) // n_quantiles
 
-        # Take an evenly spaced slice of the examples for the quantile.
+        # Take an evenly spaced slice of the examples for the quantile. The
+        # cumulative bounds make the slices cover every example.
+        start = (n_examples * i) // n_quantiles
+        end = (n_examples * (i + 1)) // n_quantiles
         quantile = [
             example
-            for example in examples[i * quantile_size : (i + 1) * quantile_size]
+            for example in examples[start:end]
             if id(example) not in excluded_ids
         ]
 

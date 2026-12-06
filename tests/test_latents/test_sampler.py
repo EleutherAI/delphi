@@ -93,3 +93,36 @@ def test_fewer_test_examples_than_quantiles(
     )
 
     assert len(record.test) == 5
+
+
+@pytest.mark.parametrize("n_examples", [1009, 205, 7])
+def test_split_quantiles_can_sample_every_example(n_examples: int):
+    # The examples were cut into slices of len(examples) // n_quantiles, so the
+    # len(examples) % n_quantiles weakest ones were in no quantile, and fewer
+    # examples than quantiles left every quantile empty.
+    examples = activating_examples(n_examples)
+
+    samples = split_quantiles(examples, 10, n_examples)
+
+    assert sorted(id(example) for example in samples) == sorted(
+        id(example) for example in examples
+    )
+
+
+def test_split_quantiles_spreads_the_example_remainder_over_quantiles():
+    examples = activating_examples(1009)
+    position = {id(example): i for i, example in enumerate(examples)}
+
+    samples = sorted(
+        split_quantiles(examples, 10, len(examples)),
+        key=lambda example: position[id(example)],
+    )
+
+    # Quantiles still follow the activation ranking, and their sizes differ by
+    # at most one, with the weakest example sampled from the last quantile.
+    quantiles = [example.quantile for example in samples]
+    assert quantiles == sorted(quantiles)
+    sizes = [quantiles.count(i) for i in range(10)]
+    assert max(sizes) - min(sizes) <= 1
+    assert position[id(samples[-1])] == len(examples) - 1
+    assert samples[-1].quantile == 9
