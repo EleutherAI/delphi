@@ -17,7 +17,8 @@ from delphi.latents import (
     constructor,
     sampler,
 )
-from delphi.latents.latents import ActivationData
+from delphi.latents.constructors import neighbour_non_activation_windows
+from delphi.latents.latents import ActivationData, Neighbour
 
 
 def test_save_load_cache(
@@ -136,3 +137,40 @@ def test_simple_cache(
                 if i.quantile != j.quantile:
                     assert i.max_activation >= j.max_activation
                     assert i.quantile < j.quantile
+
+
+class _StubTokenizer:
+    def convert_ids_to_tokens(self, ids, **kwargs):
+        return ["t"] * len(ids)
+
+    def decode(self, ids, **kwargs):
+        return "t"
+
+    def batch_decode(self, ids, **kwargs):
+        return ["t"] * len(ids)
+
+
+@pytest.mark.parametrize("n_not_active", [1, 3, 10, 15])
+def test_neighbour_negatives_respect_n_not_active(n_not_active: int):
+    ctx_len, n_windows = 4, 40
+    tokens = torch.arange(n_windows * ctx_len).reshape(n_windows, ctx_len)
+    # Two neighbours, each active in 10 distinct windows that the latent is not
+    # active in, so 20 hard negatives are available.
+    locations = [[w, 0, 1] for w in range(10)] + [[w, 0, 2] for w in range(10, 20)]
+    locations = torch.tensor(locations)
+    all_data = {
+        1: ActivationData(locations[:10], torch.arange(1.0, 11.0)),
+        2: ActivationData(locations[10:], torch.arange(1.0, 11.0)),
+    }
+    record = LatentRecord(latent=Latent("test", 0), examples=[])
+    record.neighbours = [Neighbour(0.1, 1), Neighbour(0.2, 2)]
+    out = neighbour_non_activation_windows(
+        record,
+        not_active_mask=torch.ones(n_windows, dtype=torch.bool),
+        tokens=tokens,
+        all_data=all_data,
+        ctx_len=ctx_len,
+        n_not_active=n_not_active,
+        tokenizer=_StubTokenizer(),  # type: ignore
+    )
+    assert len(out) == n_not_active

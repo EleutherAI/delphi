@@ -612,10 +612,11 @@ def neighbour_non_activation_windows(
             index_within_ctx=available_index_within_ctx,
             ctx_len=ctx_len,
         )
-        token_windows = token_windows[:n_examples_per_neighbour]
-        token_activations = token_activations[:n_examples_per_neighbour]
-        # use the first n_examples_per_neighbour examples,
-        # which will be the most active examples
+        # use the first examples, which will be the most active ones, without
+        # going over the n_not_active requested
+        n_take = min(n_examples_per_neighbour, n_not_active - number_examples)
+        token_windows = token_windows[:n_take]
+        token_activations = token_activations[:n_take]
         examples_used = len(token_windows)
         all_examples.extend(
             prepare_non_activating_examples(
