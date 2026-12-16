@@ -157,3 +157,25 @@ def test_result_analysis_imports_without_plotly(monkeypatch):
 
     analysis = importlib.import_module("delphi.log.result_analysis")
     assert callable(analysis.log_results)
+
+
+def test_load_data_without_score_files_returns_empty_frame(tmp_path):
+    """A run that scored no latents leaves no score files behind."""
+    (tmp_path / "scores" / "detection").mkdir(parents=True)
+
+    latent_df, _ = load_data(tmp_path / "scores", ["layers.1"])
+
+    assert latent_df.empty
+
+
+def test_logging_without_score_files_reports_no_data(monkeypatch, tmp_path, capsys):
+    from delphi.log import result_analysis as analysis
+
+    (tmp_path / "scores" / "detection").mkdir(parents=True)
+    monkeypatch.setattr(analysis, "import_plotly", lambda: None)
+
+    analysis.log_results(
+        tmp_path / "scores", tmp_path / "viz", ["layers.1"], ["detection"]
+    )
+
+    assert "No data found" in capsys.readouterr().out

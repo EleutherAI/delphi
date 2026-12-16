@@ -216,6 +216,10 @@ def load_data(scores_path: Path, modules: list[str]):
 
                 latent_dfs.append(latent_df)
 
+    if not latent_dfs:
+        # pd.concat raises on an empty list; log_results reports "No data found"
+        return pd.DataFrame(columns=["score_type", "module", "latent_idx"]), counts
+
     return pd.concat(latent_dfs, ignore_index=True), counts
 
 
