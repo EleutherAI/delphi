@@ -134,6 +134,35 @@ def test_logging_without_firing_counts_keeps_classification_metrics(
     assert "Class-Balanced Accuracy: 1.000" in capsys.readouterr().out
 
 
+def test_logging_counts_interpreted_features_not_examples(
+    monkeypatch, tmp_path, capsys
+):
+    from delphi.log import result_analysis as analysis
+
+    # two scored latents with three examples each
+    frame = pd.DataFrame(
+        {
+            "module": ["layers.1"] * 6,
+            "latent_idx": [0, 0, 0, 1, 1, 1],
+            "score_type": ["detection"] * 6,
+            "activating": [True, False, True, True, False, True],
+            "prediction": [True, False, True, True, False, False],
+            "probability": [None] * 6,
+        }
+    )
+    counts = {"layers.1": torch.tensor([5, 3, 0])}
+    (tmp_path / "run_config.json").write_text(json.dumps({}))
+    monkeypatch.setattr(analysis, "import_plotly", lambda: None)
+    monkeypatch.setattr(analysis, "load_data", lambda *args: (frame, counts))
+    monkeypatch.setattr(analysis, "plot_firing_vs_f1", lambda *args, **kwargs: None)
+    monkeypatch.setattr(analysis, "plot_roc_curve", lambda *args: None)
+    monkeypatch.setattr(analysis, "plot_accuracy_hist", lambda *args: None)
+    analysis.log_results(
+        tmp_path / "scores", tmp_path / "viz", ["layers.1"], ["detection"]
+    )
+    assert "Number of interpreted live features: 2\n" in capsys.readouterr().out
+
+
 def test_logging_empty_scores_returns_before_plotting(monkeypatch, tmp_path, capsys):
     from delphi.log import result_analysis as analysis
 
