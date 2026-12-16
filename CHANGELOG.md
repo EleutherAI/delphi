@@ -1,6 +1,40 @@
 # CHANGELOG
 
 
+## v0.2.3 (2026-12-16)
+
+### Bug Fixes
+
+- Count interpreted features, not scored examples, in the run summary
+  ([`22d16e5`](https://github.com/EleutherAI/delphi/commit/22d16e580d343ffdaf5424008bb7c6eb1a743e2b))
+
+- Keep neighbouring window activations when centering examples
+  ([`4c25126`](https://github.com/EleutherAI/delphi/commit/4c25126ab7bf375a77b576899307de74e3641b1f))
+
+pool_centered_activation_windows filtered out windows at the start and end of each batch before
+  looking up the previous and next windows of the remaining ones. A neighbour that was itself an
+  edge window was therefore treated as having no activations, so activations (including the true
+  peak) that fall in the centred window were zeroed. Look neighbours up in an unfiltered per-window
+  table instead.
+
+- Let split_quantiles sample the examples left over by the quantile split
+  ([`1facf1d`](https://github.com/EleutherAI/delphi/commit/1facf1d4ec48fc19cdd1e30841e19ef544e015ab))
+
+- Report no data instead of crashing when a run has no score files
+  ([`ed1433d`](https://github.com/EleutherAI/delphi/commit/ed1433d998263450589adf0dea072c3bd17a54e4))
+
+- Stop neighbour hard negatives from exceeding n_non_activating
+  ([`2a6b421`](https://github.com/EleutherAI/delphi/commit/2a6b421e29f7bd3186b9db1f85dc4900a7685492))
+
+### Testing
+
+- Cover result analysis when a run has no score files
+  ([`e2bd492`](https://github.com/EleutherAI/delphi/commit/e2bd4923188cc30bc426f86abdbe7da6fd92d36a))
+
+- Cover the interpreted feature count in log_results
+  ([`7c25c2d`](https://github.com/EleutherAI/delphi/commit/7c25c2d1dfaeb1861013acf746515888124f34ef))
+
+
 ## v0.2.2 (2026-12-01)
 
 ### Bug Fixes
