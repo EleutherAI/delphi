@@ -38,10 +38,10 @@ def import_plotly():
 
 
 def compute_auc(df: pd.DataFrame) -> float | None:
-    if not df.probability.nunique():
-        return None
-
     valid_df = df[df.probability.notna()]
+    # AUC is undefined without both activating and non-activating examples
+    if valid_df.activating.nunique() < 2:
+        return None
 
     return roc_auc_score(valid_df.activating, valid_df.probability)  # type: ignore
 
@@ -60,11 +60,10 @@ def plot_accuracy_hist(df: pd.DataFrame, out_dir: Path):
 
 
 def plot_roc_curve(df: pd.DataFrame, out_dir: Path):
-    if not df.probability.nunique():
-        return
-
     # filter out NANs
     valid_df = df[df.probability.notna()]
+    if valid_df.activating.nunique() < 2:
+        return
 
     fpr, tpr, _ = roc_curve(valid_df.activating, valid_df.probability)
     auc = roc_auc_score(valid_df.activating, valid_df.probability)
@@ -361,7 +360,7 @@ def log_results(
         if score_type_summary["auc"] is not None:
             print(f"AUC: {score_type_summary['auc']:.3f}")
         else:
-            print("Logits not available.")
+            print("AUC not available: needs probabilities for both classes.")
 
         fractions_failed = [
             score_type_summary["failed_count"]
