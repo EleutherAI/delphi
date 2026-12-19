@@ -4,6 +4,7 @@ import numpy as np
 import pandas as pd
 import torch
 
+from delphi.config import CacheConfig, ConstructorConfig, RunConfig, SamplerConfig
 from delphi.log.result_analysis import (
     compute_auc,
     compute_confusion,
@@ -260,3 +261,38 @@ def test_logging_with_single_class_scores_reports_no_auc(monkeypatch, tmp_path, 
     out = capsys.readouterr().out
     assert "Recall: 0.667" in out
     assert "AUC: nan" not in out
+
+
+def test_firing_rate_uses_the_runs_token_count(monkeypatch, tmp_path):
+    from delphi.log import result_analysis as analysis
+
+    frame = pd.DataFrame(
+        {
+            "module": ["layers.1"] * 2,
+            "latent_idx": [0, 0],
+            "score_type": ["detection"] * 2,
+            "activating": [True, False],
+            "prediction": [True, False],
+            "probability": [None, None],
+        }
+    )
+    counts = {"layers.1": torch.tensor([5, 3])}
+    RunConfig(
+        cache_cfg=CacheConfig(n_tokens=2_000_000),
+        constructor_cfg=ConstructorConfig(),
+        sampler_cfg=SamplerConfig(),
+    ).save_json(tmp_path / "run_config.json")
+    num_tokens = []
+    monkeypatch.setattr(analysis, "import_plotly", lambda: None)
+    monkeypatch.setattr(analysis, "load_data", lambda *args: (frame, counts))
+    monkeypatch.setattr(
+        analysis,
+        "plot_firing_vs_f1",
+        lambda *args, **kwargs: num_tokens.append(kwargs["num_tokens"]),
+    )
+    monkeypatch.setattr(analysis, "plot_roc_curve", lambda *args: None)
+    monkeypatch.setattr(analysis, "plot_accuracy_hist", lambda *args: None)
+    analysis.log_results(
+        tmp_path / "scores", tmp_path / "viz", ["layers.1"], ["detection"]
+    )
+    assert num_tokens == [2_000_000]

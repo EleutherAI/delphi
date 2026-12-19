@@ -6,6 +6,8 @@ import pandas as pd
 import torch
 from sklearn.metrics import roc_auc_score, roc_curve
 
+from ..config import CacheConfig
+
 
 def plot_firing_vs_f1(
     latent_df: pd.DataFrame, num_tokens: int, out_dir: Path, run_label: str
@@ -310,9 +312,15 @@ def log_results(
 
     latent_df = add_latent_f1(latent_df)
     if counts:
+        # Load config for run
+        with open(scores_path.parent / "run_config.json", "r") as f:
+            run_cfg = orjson.loads(f.read())
+
+        # Firing counts were collected over the run's cached tokens
+        n_tokens = run_cfg.get("cache_cfg", {}).get("n_tokens", CacheConfig.n_tokens)
         plot_firing_vs_f1(
             latent_df,
-            num_tokens=10_000_000,
+            num_tokens=n_tokens,
             out_dir=viz_path,
             run_label=scores_path.name,
         )
@@ -322,9 +330,6 @@ def log_results(
         n_interpreted = latent_df.groupby(["module", "latent_idx"]).ngroups
         print(f"Number of interpreted live features: {n_interpreted}")
 
-        # Load constructor config for run
-        with open(scores_path.parent / "run_config.json", "r") as f:
-            run_cfg = orjson.loads(f.read())
         constructor_cfg = run_cfg.get("constructor_cfg", {})
         min_examples = constructor_cfg.get("min_examples", None)
         print("min examples", min_examples)
