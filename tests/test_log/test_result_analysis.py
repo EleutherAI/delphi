@@ -4,7 +4,12 @@ import numpy as np
 import pandas as pd
 import torch
 
-from delphi.log.result_analysis import compute_confusion, get_agg_metrics, load_data
+from delphi.log.result_analysis import (
+    compute_auc,
+    compute_confusion,
+    get_agg_metrics,
+    load_data,
+)
 
 
 def test_failed_count_counts_dropped_predictions():
@@ -208,3 +213,50 @@ def test_logging_without_score_files_reports_no_data(monkeypatch, tmp_path, caps
     )
 
     assert "No data found" in capsys.readouterr().out
+
+
+def test_auc_is_none_when_only_one_class_has_probabilities():
+    """AUC is undefined with one class: scikit-learn >= 1.6 returns NaN and
+    older versions raise. This happens with n_non_activating=0 or when every
+    non-activating example failed to parse."""
+    df = pd.DataFrame(
+        {
+            "activating": [True, True, False],
+            "prediction": [1.0, 0.0, np.nan],
+            "probability": [0.9, 0.2, np.nan],
+        }
+    )
+
+    assert compute_auc(df) is None
+    assert compute_auc(df.iloc[:0]) is None
+
+
+def test_logging_with_single_class_scores_reports_no_auc(monkeypatch, tmp_path, capsys):
+    from delphi.log import result_analysis as analysis
+
+    frame = pd.DataFrame(
+        {
+            "module": ["layers.1"] * 3,
+            "latent_idx": [0, 0, 0],
+            "score_type": ["detection"] * 3,
+            "activating": [True, True, True],
+            "prediction": [True, False, True],
+            "probability": [0.8, 0.3, 0.9],
+        }
+    )
+    monkeypatch.setattr(analysis, "import_plotly", lambda: None)
+    monkeypatch.setattr(analysis, "load_data", lambda *args: (frame, None))
+    monkeypatch.setattr(analysis, "plot_accuracy_hist", lambda *args: None)
+    monkeypatch.setattr(
+        analysis,
+        "roc_curve",
+        lambda *args: (_ for _ in ()).throw(
+            AssertionError("A ROC curve needs both classes")
+        ),
+    )
+    analysis.log_results(
+        tmp_path / "scores", tmp_path / "viz", ["layers.1"], ["detection"]
+    )
+    out = capsys.readouterr().out
+    assert "Recall: 0.667" in out
+    assert "AUC: nan" not in out
