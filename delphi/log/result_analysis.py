@@ -6,6 +6,8 @@ import pandas as pd
 import torch
 from sklearn.metrics import roc_auc_score, roc_curve
 
+from ..config import CacheConfig
+
 
 def plot_firing_vs_f1(
     latent_df: pd.DataFrame, num_tokens: int, out_dir: Path, run_label: str
@@ -60,21 +62,28 @@ def plot_accuracy_hist(df: pd.DataFrame, out_dir: Path):
 
 
 def plot_roc_curve(df: pd.DataFrame, out_dir: Path):
-    # filter out NANs
-    valid_df = df[df.probability.notna()]
-    if valid_df.activating.nunique() < 2:
+    # one curve per scorer, so that each matches the AUC reported for it
+    curves = []
+    for label, score_type_df in df.groupby("score_type"):
+        auc = compute_auc(score_type_df)
+        if auc is None:
+            continue
+        # filter out NANs
+        valid_df = score_type_df[score_type_df.probability.notna()]
+        fpr, tpr, _ = roc_curve(valid_df.activating, valid_df.probability)
+        curves.append((label, fpr, tpr, auc))
+    if not curves:
         return
 
-    fpr, tpr, _ = roc_curve(valid_df.activating, valid_df.probability)
-    auc = roc_auc_score(valid_df.activating, valid_df.probability)
     import_plotly()
     import plotly.graph_objects as go  # type: ignore
 
     fig = go.Figure(
         data=[
-            go.Scatter(x=fpr, y=tpr, mode="lines", name=f"ROC (AUC={auc:.3f})"),
-            go.Scatter(x=[0, 1], y=[0, 1], mode="lines", line=dict(dash="dash")),
+            go.Scatter(x=fpr, y=tpr, mode="lines", name=f"{label} (AUC={auc:.3f})")
+            for label, fpr, tpr, auc in curves
         ]
+        + [go.Scatter(x=[0, 1], y=[0, 1], mode="lines", line=dict(dash="dash"))]
     )
     fig.update_layout(
         title="ROC Curve",
@@ -297,6 +306,29 @@ def add_latent_f1(latent_df: pd.DataFrame) -> pd.DataFrame:
     return latent_df.merge(f1s, on=["module", "latent_idx"])
 
 
+def get_latent_accuracy(latent_df: pd.DataFrame) -> pd.DataFrame:
+    """Class-balanced accuracy of each latent, for each scorer."""
+    rows = []
+    for (score_type, module, latent_idx), grp in latent_df.groupby(
+        ["score_type", "module", "latent_idx"]
+    ):
+        conf = compute_confusion(grp)
+        # a latent without any parsed prediction has no accuracy
+        if conf["total_examples"] == 0:
+            continue
+        rows.append(
+            {
+                "score_type": score_type,
+                "module": module,
+                "latent_idx": latent_idx,
+                "accuracy": compute_classification_metrics(conf)["accuracy"],
+            }
+        )
+    return pd.DataFrame(
+        rows, columns=["score_type", "module", "latent_idx", "accuracy"]
+    )
+
+
 def log_results(
     scores_path: Path, viz_path: Path, modules: list[str], scorer_names: list[str]
 ):
@@ -310,9 +342,15 @@ def log_results(
 
     latent_df = add_latent_f1(latent_df)
     if counts:
+        # Load config for run
+        with open(scores_path.parent / "run_config.json", "r") as f:
+            run_cfg = orjson.loads(f.read())
+
+        # Firing counts were collected over the run's cached tokens
+        n_tokens = run_cfg.get("cache_cfg", {}).get("n_tokens", CacheConfig.n_tokens)
         plot_firing_vs_f1(
             latent_df,
-            num_tokens=10_000_000,
+            num_tokens=n_tokens,
             out_dir=viz_path,
             run_label=scores_path.name,
         )
@@ -322,9 +360,6 @@ def log_results(
         n_interpreted = latent_df.groupby(["module", "latent_idx"]).ngroups
         print(f"Number of interpreted live features: {n_interpreted}")
 
-        # Load constructor config for run
-        with open(scores_path.parent / "run_config.json", "r") as f:
-            run_cfg = orjson.loads(f.read())
         constructor_cfg = run_cfg.get("constructor_cfg", {})
         min_examples = constructor_cfg.get("min_examples", None)
         print("min examples", min_examples)
@@ -342,7 +377,7 @@ def log_results(
 
     processed_df = get_agg_metrics(latent_df, counts)
 
-    plot_accuracy_hist(processed_df, viz_path)
+    plot_accuracy_hist(get_latent_accuracy(latent_df), viz_path)
 
     for score_type in processed_df.score_type.unique():
         score_type_summary = processed_df[processed_df.score_type == score_type].iloc[0]

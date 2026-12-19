@@ -4,6 +4,7 @@ import numpy as np
 import pandas as pd
 import torch
 
+from delphi.config import CacheConfig, ConstructorConfig, RunConfig, SamplerConfig
 from delphi.log.result_analysis import (
     compute_auc,
     compute_confusion,
@@ -260,3 +261,124 @@ def test_logging_with_single_class_scores_reports_no_auc(monkeypatch, tmp_path, 
     out = capsys.readouterr().out
     assert "Recall: 0.667" in out
     assert "AUC: nan" not in out
+
+
+def test_firing_rate_uses_the_runs_token_count(monkeypatch, tmp_path):
+    from delphi.log import result_analysis as analysis
+
+    frame = pd.DataFrame(
+        {
+            "module": ["layers.1"] * 2,
+            "latent_idx": [0, 0],
+            "score_type": ["detection"] * 2,
+            "activating": [True, False],
+            "prediction": [True, False],
+            "probability": [None, None],
+        }
+    )
+    counts = {"layers.1": torch.tensor([5, 3])}
+    RunConfig(
+        cache_cfg=CacheConfig(n_tokens=2_000_000),
+        constructor_cfg=ConstructorConfig(),
+        sampler_cfg=SamplerConfig(),
+    ).save_json(tmp_path / "run_config.json")
+    num_tokens = []
+    monkeypatch.setattr(analysis, "import_plotly", lambda: None)
+    monkeypatch.setattr(analysis, "load_data", lambda *args: (frame, counts))
+    monkeypatch.setattr(
+        analysis,
+        "plot_firing_vs_f1",
+        lambda *args, **kwargs: num_tokens.append(kwargs["num_tokens"]),
+    )
+    monkeypatch.setattr(analysis, "plot_roc_curve", lambda *args: None)
+    monkeypatch.setattr(analysis, "plot_accuracy_hist", lambda *args: None)
+    analysis.log_results(
+        tmp_path / "scores", tmp_path / "viz", ["layers.1"], ["detection"]
+    )
+    assert num_tokens == [2_000_000]
+
+
+def test_accuracy_histogram_gets_one_accuracy_per_latent(monkeypatch, tmp_path):
+    from delphi.log import result_analysis as analysis
+
+    # two scorers x two latents; latent 2 of fuzz has no parsed prediction
+    frame = pd.DataFrame(
+        {
+            "module": ["layers.1"] * 10,
+            "latent_idx": [0, 0, 1, 1, 0, 0, 1, 1, 2, 2],
+            "score_type": ["detection"] * 4 + ["fuzz"] * 6,
+            "activating": [True, False] * 5,
+            "prediction": [True, False, False, False, True, True, True, False]
+            + [None, None],
+            "probability": [None] * 10,
+        }
+    )
+    plotted = []
+    monkeypatch.setattr(analysis, "import_plotly", lambda: None)
+    monkeypatch.setattr(analysis, "load_data", lambda *args: (frame, None))
+    monkeypatch.setattr(analysis, "plot_roc_curve", lambda *args: None)
+    monkeypatch.setattr(
+        analysis, "plot_accuracy_hist", lambda df, out_dir: plotted.append(df)
+    )
+    analysis.log_results(
+        tmp_path / "scores", tmp_path / "viz", ["layers.1"], ["detection", "fuzz"]
+    )
+
+    (hist_df,) = plotted
+    assert hist_df[["score_type", "latent_idx", "accuracy"]].values.tolist() == [
+        ["detection", 0, 1.0],
+        ["detection", 1, 0.5],
+        ["fuzz", 0, 0.5],
+        ["fuzz", 1, 1.0],
+    ]
+
+
+def test_roc_curve_has_one_curve_per_scorer(monkeypatch, tmp_path):
+    """Scorers' probabilities are not comparable, so pooling them gives a curve
+    whose AUC matches none of the per-scorer AUCs in the summary."""
+    import sys
+    import types
+
+    from delphi.log import result_analysis as analysis
+
+    frame = pd.DataFrame(
+        {
+            "score_type": ["detection"] * 4 + ["fuzz"] * 4 + ["simulation"] * 2,
+            "activating": [True, True, False, False] * 2 + [True, False],
+            "probability": [0.9, 0.6, 0.5, 0.1, 0.4, 0.3, 0.2, 0.1] + [np.nan, np.nan],
+        }
+    )
+
+    class Scatter:
+        def __init__(self, **kwargs):
+            self.name = kwargs.get("name")
+
+    class Figure:
+        def __init__(self, data):
+            self.data = data
+            figures.append(self)
+
+        def update_layout(self, **kwargs):
+            pass
+
+        def write_image(self, path):
+            pass
+
+    figures = []
+    go = types.ModuleType("plotly.graph_objects")
+    go.Scatter, go.Figure = Scatter, Figure  # type: ignore
+    plotly = types.ModuleType("plotly")
+    plotly.graph_objects = go  # type: ignore
+    monkeypatch.setitem(sys.modules, "plotly", plotly)
+    monkeypatch.setitem(sys.modules, "plotly.graph_objects", go)
+    monkeypatch.setattr(analysis, "import_plotly", lambda: None)
+
+    analysis.plot_roc_curve(frame, tmp_path)
+
+    (fig,) = figures
+    # the pooled curve has AUC 0.875: fuzz positives rank below a detection negative
+    assert [trace.name for trace in fig.data] == [
+        "detection (AUC=1.000)",
+        "fuzz (AUC=1.000)",
+        None,
+    ]
