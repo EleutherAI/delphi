@@ -62,21 +62,28 @@ def plot_accuracy_hist(df: pd.DataFrame, out_dir: Path):
 
 
 def plot_roc_curve(df: pd.DataFrame, out_dir: Path):
-    # filter out NANs
-    valid_df = df[df.probability.notna()]
-    if valid_df.activating.nunique() < 2:
+    # one curve per scorer, so that each matches the AUC reported for it
+    curves = []
+    for label, score_type_df in df.groupby("score_type"):
+        auc = compute_auc(score_type_df)
+        if auc is None:
+            continue
+        # filter out NANs
+        valid_df = score_type_df[score_type_df.probability.notna()]
+        fpr, tpr, _ = roc_curve(valid_df.activating, valid_df.probability)
+        curves.append((label, fpr, tpr, auc))
+    if not curves:
         return
 
-    fpr, tpr, _ = roc_curve(valid_df.activating, valid_df.probability)
-    auc = roc_auc_score(valid_df.activating, valid_df.probability)
     import_plotly()
     import plotly.graph_objects as go  # type: ignore
 
     fig = go.Figure(
         data=[
-            go.Scatter(x=fpr, y=tpr, mode="lines", name=f"ROC (AUC={auc:.3f})"),
-            go.Scatter(x=[0, 1], y=[0, 1], mode="lines", line=dict(dash="dash")),
+            go.Scatter(x=fpr, y=tpr, mode="lines", name=f"{label} (AUC={auc:.3f})")
+            for label, fpr, tpr, auc in curves
         ]
+        + [go.Scatter(x=[0, 1], y=[0, 1], mode="lines", line=dict(dash="dash"))]
     )
     fig.update_layout(
         title="ROC Curve",
