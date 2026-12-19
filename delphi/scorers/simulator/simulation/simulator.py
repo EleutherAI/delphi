@@ -129,9 +129,11 @@ class NeuronSimulator:
         )
         # Not every tokenizer prepends a BOS token, so encode without special tokens
         tab_token = self.client.tokenizer.encode("\t", add_special_tokens=False)[-1]
+        delimiter = self.client.tokenizer.encode("\tunknown", add_special_tokens=False)
+        unknown_token = delimiter[delimiter.index(tab_token) + 1]
 
         result = parse_simulation_response(
-            response, tokenized_prompt, tab_token, tokens
+            response, tokenized_prompt, tab_token, tokens, unknown_token
         )
         return result
 

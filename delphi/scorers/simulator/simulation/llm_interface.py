@@ -195,6 +195,7 @@ def parse_simulation_response(
     tokenized_prompt: list[int],
     tab_token: int,
     tokens: Sequence[str],
+    unknown_token: int,
 ) -> SequenceSimulation:
     """
     Parse an API response to a simulation prompt.
@@ -205,6 +206,8 @@ def parse_simulation_response(
         tab_token: token ID for tab character
         tokens: list of tokens as strings in the sequence where the neuron
         is being simulated
+        unknown_token: token ID for "unknown"; only tabs followed by it are
+        delimiters
     """
     logprobs = response.prompt_logprobs
 
@@ -237,11 +240,12 @@ def parse_simulation_response(
     start_index = assistant_token_indices[-2]
 
     # Find all the tab tokens after the start index, the next token is the one
-    # we care about
+    # we care about. A token can itself contain a tab (e.g. indentation), so
+    # skip tabs that are not followed by "unknown"
     tab_tokens = [
-        i + start_index + 1
-        for i, token in enumerate(tokenized_prompt[start_index:])
-        if token == tab_token
+        i + 1
+        for i in range(start_index, len(tokenized_prompt) - 1)
+        if tokenized_prompt[i] == tab_token and tokenized_prompt[i + 1] == unknown_token
     ]
 
     expected_values = []
