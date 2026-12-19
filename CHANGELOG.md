@@ -1,6 +1,23 @@
 # CHANGELOG
 
 
+## v0.2.4 (2026-12-19)
+
+### Bug Fixes
+
+- Report no AUC when a score type has only one class
+  ([`aef9d7f`](https://github.com/EleutherAI/delphi/commit/aef9d7ff9a8ef889d8edeb6b954f40d3e1bb64e0))
+
+compute_auc and plot_roc_curve only checked that some probabilities were present. When every example
+  with a probability is activating (for example n_non_activating=0, or every non-activating example
+  failed to parse), ROC AUC is undefined: scikit-learn >= 1.6 returns NaN, so the summary printed
+  "AUC: nan" and a NaN ROC curve was plotted, and older versions raised a ValueError from
+  log_results.
+
+Both now require both classes among the rows with a probability. The summary says why AUC is missing
+  instead of "Logits not available."
+
+
 ## v0.2.3 (2026-12-16)
 
 ### Bug Fixes
