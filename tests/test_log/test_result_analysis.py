@@ -296,3 +296,38 @@ def test_firing_rate_uses_the_runs_token_count(monkeypatch, tmp_path):
         tmp_path / "scores", tmp_path / "viz", ["layers.1"], ["detection"]
     )
     assert num_tokens == [2_000_000]
+
+
+def test_accuracy_histogram_gets_one_accuracy_per_latent(monkeypatch, tmp_path):
+    from delphi.log import result_analysis as analysis
+
+    # two scorers x two latents; latent 2 of fuzz has no parsed prediction
+    frame = pd.DataFrame(
+        {
+            "module": ["layers.1"] * 10,
+            "latent_idx": [0, 0, 1, 1, 0, 0, 1, 1, 2, 2],
+            "score_type": ["detection"] * 4 + ["fuzz"] * 6,
+            "activating": [True, False] * 5,
+            "prediction": [True, False, False, False, True, True, True, False]
+            + [None, None],
+            "probability": [None] * 10,
+        }
+    )
+    plotted = []
+    monkeypatch.setattr(analysis, "import_plotly", lambda: None)
+    monkeypatch.setattr(analysis, "load_data", lambda *args: (frame, None))
+    monkeypatch.setattr(analysis, "plot_roc_curve", lambda *args: None)
+    monkeypatch.setattr(
+        analysis, "plot_accuracy_hist", lambda df, out_dir: plotted.append(df)
+    )
+    analysis.log_results(
+        tmp_path / "scores", tmp_path / "viz", ["layers.1"], ["detection", "fuzz"]
+    )
+
+    (hist_df,) = plotted
+    assert hist_df[["score_type", "latent_idx", "accuracy"]].values.tolist() == [
+        ["detection", 0, 1.0],
+        ["detection", 1, 0.5],
+        ["fuzz", 0, 0.5],
+        ["fuzz", 1, 1.0],
+    ]

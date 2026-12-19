@@ -299,6 +299,29 @@ def add_latent_f1(latent_df: pd.DataFrame) -> pd.DataFrame:
     return latent_df.merge(f1s, on=["module", "latent_idx"])
 
 
+def get_latent_accuracy(latent_df: pd.DataFrame) -> pd.DataFrame:
+    """Class-balanced accuracy of each latent, for each scorer."""
+    rows = []
+    for (score_type, module, latent_idx), grp in latent_df.groupby(
+        ["score_type", "module", "latent_idx"]
+    ):
+        conf = compute_confusion(grp)
+        # a latent without any parsed prediction has no accuracy
+        if conf["total_examples"] == 0:
+            continue
+        rows.append(
+            {
+                "score_type": score_type,
+                "module": module,
+                "latent_idx": latent_idx,
+                "accuracy": compute_classification_metrics(conf)["accuracy"],
+            }
+        )
+    return pd.DataFrame(
+        rows, columns=["score_type", "module", "latent_idx", "accuracy"]
+    )
+
+
 def log_results(
     scores_path: Path, viz_path: Path, modules: list[str], scorer_names: list[str]
 ):
@@ -347,7 +370,7 @@ def log_results(
 
     processed_df = get_agg_metrics(latent_df, counts)
 
-    plot_accuracy_hist(processed_df, viz_path)
+    plot_accuracy_hist(get_latent_accuracy(latent_df), viz_path)
 
     for score_type in processed_df.score_type.unique():
         score_type_summary = processed_df[processed_df.score_type == score_type].iloc[0]
