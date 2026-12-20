@@ -1,6 +1,41 @@
 # CHANGELOG
 
 
+## v0.2.5 (2026-12-20)
+
+### Bug Fixes
+
+- Divide firing counts by the run's token count, not a fixed 10M
+  ([`760ca75`](https://github.com/EleutherAI/delphi/commit/760ca756a550a9ec6e4760c36c06b77f5d49e5cd))
+
+plot_firing_vs_f1 got num_tokens=10_000_000 regardless of the run, so firing rates were off by
+  n_tokens / 10M for any run that changed cache_cfg.n_tokens. Read n_tokens from run_config.json
+  (falling back to the CacheConfig default).
+
+- Draw one ROC curve per scorer
+  ([`ee38a98`](https://github.com/EleutherAI/delphi/commit/ee38a989895ee3d99400a928ede55198411994d8))
+
+plot_roc_curve pooled the examples of every scorer into one curve. Scorers' probabilities are on
+  different scales, so the pooled AUC in the legend matched none of the per-scorer AUCs printed in
+  the summary. Draw one curve per scorer in the same figure, labelled with the AUC from compute_auc.
+
+- Plot the accuracy distribution over latents
+  ([`5cffd6c`](https://github.com/EleutherAI/delphi/commit/5cffd6c680112be6c02a5943cba107d1fbffa32c))
+
+plot_accuracy_hist was given the summary table, which has one row per scorer, so each "Accuracy
+  distribution" histogram held a single value. Pass it the class-balanced accuracy of each latent
+  instead, skipping latents without any parsed prediction.
+
+- Skip tabs inside tokens when reading logprob simulator predictions
+  ([`12a7654`](https://github.com/EleutherAI/delphi/commit/12a7654f40120d8d976ba6d8c76e12c0de69ab4a))
+
+The logprob parser treated every tab after the assistant start as a delimiter, so a token that
+  contains a tab added an extra prediction and shifted every later one. Only count a tab when the
+  next prompt token is "unknown", as the automated-interpretability parser does.
+
+Fixes #208
+
+
 ## v0.2.4 (2026-12-19)
 
 ### Bug Fixes
