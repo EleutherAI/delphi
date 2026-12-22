@@ -140,8 +140,8 @@ class SurprisalScorer(Scorer):
                 loss = cross_entropy(
                     logit[:-1], labels[j][1:], reduction="none"
                 ).tolist()
-                # Remove the trailing zeros from the loss
-                loss = loss[: attention_mask[j].sum().item()]
+                # n real tokens give n - 1 next-token losses; the rest are padding
+                loss = loss[: attention_mask[j].sum().item() - 1]
 
                 total_losses.append(loss)
         return total_losses
