@@ -22,11 +22,16 @@ class PotentiallyWrappedSparseCoder(Protocol):
     cfg: SparseCoderConfig
     num_latents: int
 
+    @property
+    def dtype(self) -> torch.dtype: ...
+
 
 def sae_dense_latents(x: Tensor, sae: PotentiallyWrappedSparseCoder) -> Tensor:
     """Run `sae` on `x`, yielding the dense activations."""
     x_in = x.reshape(-1, x.shape[-1])
-    encoded = sae.encode(x_in)
+    # Match the coder's dtype: transcoders pass the input straight to the encoder,
+    # which fails when e.g. a bfloat16 model is paired with float32 weights
+    encoded = sae.encode(x_in.to(sae.dtype))
     buf = torch.zeros(
         x_in.shape[0], sae.num_latents, dtype=x_in.dtype, device=x_in.device
     )
@@ -84,56 +89,33 @@ def load_sparsify_sparse_coders(
         dict[str, Any]: A dictionary mapping hookpoints to sparse models.
     """
 
-    # Load the sparse models
-    sparse_model_dict = {}
+    # Load on CPU first to not run out of memory
     name_path = Path(name)
     if name_path.exists():
-        for hookpoint in hookpoints:
-            sparse_model = SparseCoder.load_from_disk(
-                name_path / hookpoint, device="cpu"
-            )
-            # if random, initialize a new sparse model with random weights
-            if random:
-                config = sparse_model.cfg
-                d_in = sparse_model.d_in
-                dtype = sparse_model.dtype
-                sparse_model = SparseCoder(
-                    d_in,
-                    config,
-                    device=device,
-                    dtype=dtype,
-                    decoder=False,
-                )
-
-            sparse_model_dict[hookpoint] = sparse_model
-            if compile:
-                sparse_model_dict[hookpoint] = torch.compile(
-                    sparse_model_dict[hookpoint]
-                )
+        sparse_models = {
+            hookpoint: SparseCoder.load_from_disk(name_path / hookpoint, device="cpu")
+            for hookpoint in hookpoints
+        }
     else:
-        # Load on CPU first to not run out of memory
         sparse_models = SparseCoder.load_many(name, device="cpu")
 
-        for hookpoint in hookpoints:
-            sparse_model = sparse_models[hookpoint]
-            if random:
-                config = sparse_model.cfg
-                d_in = sparse_model.d_in
-                dtype = sparse_model.dtype
-                sparse_model = SparseCoder(
-                    d_in,
-                    config,
-                    device=device,
-                    dtype=dtype,
-                    decoder=False,
-                )
-            sparse_model_dict[hookpoint] = sparse_model.to(device)
-            if compile:
-                sparse_model_dict[hookpoint] = torch.compile(
-                    sparse_model_dict[hookpoint]
-                )
+    sparse_model_dict = {}
+    for hookpoint in hookpoints:
+        sparse_model = sparse_models[hookpoint]
+        # if random, initialize a new sparse model with random weights
+        if random:
+            sparse_model = SparseCoder(
+                sparse_model.d_in,
+                sparse_model.cfg,
+                device=device,
+                dtype=sparse_model.dtype,
+                decoder=False,
+            )
+        sparse_model_dict[hookpoint] = sparse_model.to(device)
+        if compile:
+            sparse_model_dict[hookpoint] = torch.compile(sparse_model_dict[hookpoint])
 
-        del sparse_models
+    del sparse_models
     return sparse_model_dict
 
 

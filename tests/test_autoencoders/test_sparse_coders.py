@@ -1,12 +1,14 @@
 import pytest
 import torch
 import torch.nn as nn
+from sparsify import SparseCoder, SparseCoderConfig
 from transformers import PreTrainedModel
 
 from delphi.config import RunConfig
 
 # Import the function to be tested
 from delphi.sparse_coders import load_hooks_sparse_coders, load_sparse_coders
+from delphi.sparse_coders.load_sparsify import sae_dense_latents
 
 
 # A simple dummy run configuration for testing.
@@ -58,7 +60,7 @@ def dummy_model():
 
 @pytest.fixture
 def run_cfg_sparsify():
-    # The 'sparse_model' string should NOT contain "gemma" in order
+    # The 'sparse_model' string should NOT start with "google/gemma-scope" in order
     # to trigger the sparsify branch.
     return DummyRunConfig(
         sparse_model="EleutherAI/sae-pythia-70m-32k",
@@ -69,7 +71,8 @@ def run_cfg_sparsify():
 
 @pytest.fixture
 def run_cfg_gemma():
-    # The 'sparse_model' string here contains "gemma" to trigger the gemma branch.
+    # The 'sparse_model' string here starts with "google/gemma-scope" to trigger
+    # the gemma branch.
     # The hookpoint must be in the format "layers_{layer}/width_{size}/average_l0_{l0}"
     return DummyRunConfig(
         sparse_model="google/gemma-scope-2b-pt-res/",
@@ -180,3 +183,55 @@ def test_load_sparse_coders_requires_random_field():
 
     with pytest.raises(AttributeError):
         load_sparse_coders(MissingRandomRunConfig(), device="cpu")
+
+
+@pytest.fixture
+def local_sparse_coders(tmp_path):
+    """A sparsify checkpoint directory, named after the model it was trained on."""
+    path = tmp_path / "gemma-3-270m-sae"
+    cfg = SparseCoderConfig(num_latents=32, k=4)
+    for hookpoint in ("layers.0", "layers.1"):
+        SparseCoder(16, cfg).save_to_disk(path / hookpoint)
+    return path
+
+
+@pytest.mark.parametrize("random", [False, True])
+def test_local_sparse_coders_are_moved_to_device(local_sparse_coders, random):
+    """The meta device stands in for a GPU, to check the placement on any machine."""
+    cfg = DummyRunConfig(str(local_sparse_coders), ["layers.0", "layers.1"], random)
+
+    sparse_coders = load_sparse_coders(cfg, device="meta")
+
+    assert list(sparse_coders) == ["layers.0", "layers.1"]
+    for sparse_coder in sparse_coders.values():
+        assert {p.device.type for p in sparse_coder.parameters()} == {"meta"}
+
+
+def test_local_directory_named_after_gemma_uses_sparsify(
+    dummy_model, local_sparse_coders
+):
+    cfg = DummyRunConfig(str(local_sparse_coders), ["layers.0"])
+
+    hooks, transcode = load_hooks_sparse_coders(dummy_model, cfg)
+
+    assert not transcode
+    assert hooks["layers.0"](torch.randn(2, 3, 16)).shape == (2, 3, 32)
+
+
+@pytest.mark.parametrize("transcode", [False, True])
+@pytest.mark.parametrize("model_dtype", [torch.bfloat16, torch.float32])
+@pytest.mark.parametrize("coder_dtype", [torch.bfloat16, torch.float32])
+def test_dense_latents_with_different_dtypes(transcode, model_dtype, coder_dtype):
+    """Models are loaded in bfloat16 when possible, whatever the coder's dtype is."""
+    cfg = SparseCoderConfig(num_latents=32, k=4, transcode=transcode)
+    sparse_coder = SparseCoder(16, cfg, dtype=coder_dtype)
+    x = torch.randn(2, 3, 16, dtype=model_dtype)
+
+    latents = sae_dense_latents(x, sparse_coder)
+
+    encoded = sparse_coder.encode(x.to(coder_dtype).reshape(-1, 16))
+    expected = torch.zeros(6, 32, dtype=model_dtype).scatter_(
+        -1, encoded.top_indices, encoded.top_acts.to(model_dtype)
+    )
+    assert latents.dtype == model_dtype
+    torch.testing.assert_close(latents, expected.reshape(2, 3, 32))
