@@ -70,3 +70,33 @@ def test_logprob_candidates_are_exact_binary_tokens():
         ],
     )
     assert scorer._parse("[1]", [token])[1] == pytest.approx([0.75])
+
+
+def _logprob_tokens(text, p_one=0.8):
+    """One logprob entry per character, with binary candidates on 0/1 characters."""
+    entries = []
+    for char in text:
+        top = []
+        if char in "01":
+            top = [
+                SimpleNamespace(token="1", logprob=log(p_one)),
+                SimpleNamespace(token="0", logprob=log(1 - p_one)),
+            ]
+        entries.append(SimpleNamespace(token=char, top_logprobs=top))
+    return entries
+
+
+def test_logprobs_outside_the_prediction_list_are_ignored():
+    scorer = DetectionScorer(ConstantClient(), log_prob=True)
+    text = "Example 1 matches, example 0 does not: [1, 0]"
+    predictions, probabilities = scorer._parse(text, _logprob_tokens(text), 2)
+    assert predictions == [True, False]
+    assert probabilities == pytest.approx([0.8, 0.8])
+
+
+def test_predictions_survive_unusable_logprobs():
+    scorer = DetectionScorer(ConstantClient(), log_prob=True)
+    # Logprobs for a different, shorter reply: probabilities can't be matched up.
+    predictions, probabilities = scorer._parse("[1, 0]", _logprob_tokens("[1]"), 2)
+    assert predictions == [True, False]
+    assert probabilities == [None, None]

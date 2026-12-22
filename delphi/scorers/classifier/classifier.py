@@ -160,11 +160,13 @@ class Classifier(Scorer):
         predictions = [bool(prediction) for prediction in raw_predictions]
         if len(predictions) != expected:
             raise ValueError(f"Expected {expected} predictions, got {len(predictions)}")
-        probabilities = (
-            self._parse_logprobs(logprobs, n_predictions=expected)
-            if logprobs is not None
-            else [None] * expected
-        )
+        probabilities: list[float] | list[None] = [None] * expected
+        if logprobs is not None:
+            try:
+                probabilities = self._parse_logprobs(logprobs, n_predictions=expected)
+            except ValueError as e:
+                # The predictions parsed fine; only the AUC loses these examples.
+                logger.warning(f"Keeping predictions without probabilities: {e!r}")
 
         return predictions, probabilities
 
@@ -186,6 +188,20 @@ class Classifier(Scorer):
             P(token='1').
         """
         binary_probabilities: list[float] = []
+
+        # Only the tokens of the bracketed list hold predictions; a "0" or "1" token
+        # elsewhere in the reply (e.g. "Example 1: ...") must not be read as one.
+        starts, offset = [], 0
+        for entry in logprobs:
+            starts.append(offset)
+            offset += len(entry.token)
+        span = re.search(r"\[.*?\]", "".join(entry.token for entry in logprobs))
+        if span is not None:
+            logprobs = [
+                entry
+                for entry, start in zip(logprobs, starts)
+                if start < span.end() and start + len(entry.token) > span.start()
+            ]
 
         for i in range(len(logprobs)):
             if logprobs[i].token.strip() in ("0", "1"):
