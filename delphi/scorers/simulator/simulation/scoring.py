@@ -88,8 +88,11 @@ async def simulate_and_score(
             # Other iterable type - shouldn't happen
             predicted_activations_list = list(predicted)  # type: ignore
 
-        correlation = _calculate_correlation(
-            record.activations, predicted_activations_list
+        failed = bool(getattr(predicted, "failed", False))
+        correlation = (
+            float("nan")
+            if failed
+            else _calculate_correlation(record.activations, predicted_activations_list)
         )
         return SimulationResult(
             tokens=record.tokens,
@@ -97,6 +100,7 @@ async def simulate_and_score(
             true_activations=record.activations,
             correlation=correlation,
             quantile=record.quantile,
+            failed=failed,
         )
 
     results = await asyncio.gather(
@@ -131,7 +135,8 @@ def _aggregate_group(
 
     Correlation is computed over the concatenation of all true and predicted
     activations from ``sequences``. This is not an average of per-sequence
-    correlations.
+    correlations. Sequences whose simulation failed have no prediction: they
+    are left out of the correlation and counted in ``failed_count``.
 
     Args:
         quantile: Group identifier for the aggregate.
@@ -145,24 +150,28 @@ def _aggregate_group(
             quantile=quantile, correlation=0.0, sequence_count=0, sequences=[]
         )
 
+    scored = [seq for seq in sequences if not seq.failed]
     all_true = []
     all_predicted = []
-    for seq in sequences:
+    for seq in scored:
         all_true.extend(seq.true_activations)
         all_predicted.extend(seq.predicted_activations)
 
-    correlation = _calculate_correlation(all_true, all_predicted)
+    correlation = (
+        _calculate_correlation(all_true, all_predicted) if scored else float("nan")
+    )
 
     return AggregateResult(
         quantile=quantile,
         correlation=correlation,
         sequence_count=len(sequences),
         sequences=sequences,
+        failed_count=len(sequences) - len(scored),
     )
 
 
 def _calculate_correlation(
-    true_activations: List[float], predicted_activations: List[float]
+    true_activations: list[float | int], predicted_activations: list[float]
 ) -> float:
     """Compute Pearson correlation between two aligned sequences.
 

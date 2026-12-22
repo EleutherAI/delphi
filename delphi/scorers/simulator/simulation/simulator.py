@@ -93,9 +93,8 @@ class NeuronSimulator:
             else:
                 return await self._simulate_with_json(tokens)
         except Exception as e:
-            logger.warning(
-                f"Simulation failed: {e}, returning zeros for tokens: {tokens}"
-            )
+            logger.warning(f"Simulation failed: {e}, for tokens: {tokens}")
+            # Zeros keep the shape, but ``failed`` marks them as no prediction
             return SequenceSimulation(
                 tokens=list(tokens),
                 expected_activations=[0.0] * len(tokens),
@@ -103,6 +102,7 @@ class NeuronSimulator:
                 distribution_values=[],
                 distribution_probabilities=[],
                 uncalibrated_simulation=None,
+                failed=True,
             )
 
     async def _simulate_with_logprobs(self, tokens: List[str]):
@@ -142,8 +142,8 @@ class NeuronSimulator:
 
         Builds a prompt that asks for a JSON payload containing the exact input
         tokens and their corresponding activation values. The response is
-        validated and parsed; invalid or mismatched responses yield a zero vector
-        aligned with the input tokens.
+        validated and parsed; an invalid or mismatched response raises, and
+        ``simulate`` then returns a simulation marked as failed.
 
         Returns:
             SequenceSimulation object with predicted activations
@@ -265,59 +265,56 @@ Fill out the activation values with integer values from 0 to 10. Don't use negat
     def _parse_json_response(self, completion: Any, tokens: List[str]) -> List[float]:
         """Parse and validate a JSON response to extract activations.
 
-        The parser ensures the presence of the ``activations`` field, enforces
-        alignment with the input tokens, and validates activation values to be
-        numeric within the inclusive range [0, 10]. Any invalid structure or
-        value results in a zero vector with the same length as ``tokens``.
+        The response must contain an ``activations`` list aligned with ``tokens``
+        whose values are numbers within the inclusive range [0, 10]. Anything
+        else raises ``ValueError``: the simulator gave no usable prediction, and
+        ``simulate`` records the sequence as failed rather than as all zeros.
         """
-        zero_prediction = [0.0] * len(tokens)
         try:
             completion_dict = json.loads(completion.text)
-            if "activations" not in completion_dict:
-                logger.error(
-                    f"JSON response missing 'activations' key: {completion.text}"
+        except json.JSONDecodeError as e:
+            raise ValueError(
+                f"Failed to parse completion JSON: {completion.text}"
+            ) from e
+        if (
+            not isinstance(completion_dict, dict)
+            or "activations" not in completion_dict
+        ):
+            raise ValueError(
+                f"JSON response missing 'activations' key: {completion.text}"
+            )
+
+        activations_data = completion_dict["activations"]
+        if not isinstance(activations_data, list) or len(activations_data) != len(
+            tokens
+        ):
+            raise ValueError(
+                "JSON response activations length mismatch. "
+                f"Expected {len(tokens)}, got {completion.text}"
+            )
+
+        predicted_activations = []
+        for activation_entry in activations_data:
+            if (
+                not isinstance(activation_entry, dict)
+                or "token" not in activation_entry
+                or "activation" not in activation_entry
+            ):
+                raise ValueError(f"Malformed activation entry: {activation_entry}")
+            value = activation_entry["activation"]
+            if isinstance(value, bool):
+                raise ValueError(f"Invalid activation value type: {value}")
+            try:
+                predicted_activation_float = float(value)
+            except (ValueError, TypeError) as e:
+                raise ValueError(f"Invalid activation value type: {value}") from e
+            if not 0 <= predicted_activation_float <= MAX_NORMALIZED_ACTIVATION:
+                raise ValueError(
+                    f"Activation value out of range [0,10]: {predicted_activation_float}"
                 )
-                return zero_prediction
+            predicted_activations.append(predicted_activation_float)
 
-            activations_data = completion_dict["activations"]
-            if len(activations_data) != len(tokens):
-                logger.error(
-                    f"JSON response activations length mismatch. Expected {len(tokens)}, got {len(activations_data)}"
-                )
-                return zero_prediction
-
-            predicted_activations = []
-            for activation_entry in activations_data:
-                if (
-                    "token" not in activation_entry
-                    or "activation" not in activation_entry
-                ):
-                    logger.error(f"Malformed activation entry: {activation_entry}")
-                    predicted_activations.append(0.0)
-                    continue
-
-                try:
-                    predicted_activation_float = float(activation_entry["activation"])
-                    if not (
-                        0 <= predicted_activation_float <= MAX_NORMALIZED_ACTIVATION
-                    ):
-                        logger.error(
-                            f"Activation value out of range [0,10]: {predicted_activation_float}"
-                        )
-                        predicted_activations.append(0.0)
-                    else:
-                        predicted_activations.append(predicted_activation_float)
-                except (ValueError, TypeError):
-                    logger.error(
-                        f"Invalid activation value type: {activation_entry['activation']}"
-                    )
-                    predicted_activations.append(0.0)
-
-            return predicted_activations
-
-        except json.JSONDecodeError:
-            logger.warning(f"Failed to parse completion JSON: {completion.text}")
-            return zero_prediction
+        return predicted_activations
 
 
 # Backward compatibility alias

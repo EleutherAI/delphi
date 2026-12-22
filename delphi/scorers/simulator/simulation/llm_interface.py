@@ -223,13 +223,14 @@ def parse_simulation_response(
     elif isinstance(logprobs, list):
         logprobs_lookup = logprobs_lookup_list
     else:
-        # Return zeros if format is unexpected
+        # Unexpected format: no prediction, so zero placeholders marked failed
         return SequenceSimulation(
             tokens=list(tokens),
             expected_activations=[0.0] * len(tokens),
             activation_scale=None,
             distribution_values=[[] for _ in tokens],
             distribution_probabilities=[[] for _ in tokens],
+            failed=True,
         )
 
     # Find penultimate assistant token (this works with llama template)

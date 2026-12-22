@@ -35,7 +35,10 @@ def score_value(result: ScorerResult | None) -> float:
         )
     if hasattr(samples[0], "ev_correlation_score"):
         overall = [s for s in samples if s.distance == 0]
-        value = float(overall[0].ev_correlation_score) if overall else -math.inf
+        # As with unparsed classifier answers, a failed simulation disqualifies
+        if not overall or getattr(overall[0], "failed_count", 0) > 0:
+            return -math.inf
+        value = float(overall[0].ev_correlation_score)
         return value if math.isfinite(value) else -math.inf
     if hasattr(samples[0], "similarity"):
         positives = {"".join(e.str_tokens) for e in result.record.test}
