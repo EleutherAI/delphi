@@ -24,7 +24,7 @@ class NeighbourCalculator:
         cache_dir: Optional[Path] = None,
         autoencoder: Optional[nn.Module] = None,
         number_of_neighbours: int = 10,
-        neighbour_cache: Optional[dict[int, list[tuple[int, float]]]] = None,
+        neighbour_cache: Optional[dict[int, list[tuple[float, int]]]] = None,
     ):
         """
         Initialize a NeighbourCalculator.
@@ -45,7 +45,7 @@ class NeighbourCalculator:
             self.neighbour_cache = neighbour_cache
         else:
             # dictionary to cache computed neighbour lists
-            self.neighbour_cache: dict[int, list[tuple[int, float]]] = {}
+            self.neighbour_cache: dict[int, list[tuple[float, int]]] = {}
 
     def _compute_neighbour_list(
         self,
@@ -75,7 +75,7 @@ class NeighbourCalculator:
 
     def _compute_similarity_neighbours(
         self, method: Literal["encoder", "decoder"]
-    ) -> dict[int, list[tuple[int, float]]]:
+    ) -> dict[int, list[tuple[float, int]]]:
         """
         Compute neighbour lists based on weight similarity in the autoencoder.
         """
@@ -99,46 +99,46 @@ class NeighbourCalculator:
         else:
             raise ValueError(f"Unknown method: {method}. Use 'encoder' or 'decoder'")
 
-        wT = weight_matrix_normalized.T
-        # Compute the similarity between latents
-        done = False
-        batch_size = weight_matrix_normalized.shape[0]
-        number_latents = batch_size
-
-        neighbour_lists = {}
-        while not done:
+        # Compute the similarity between latents, in smaller batches if it doesn't fit
+        number_latents = weight_matrix_normalized.shape[0]
+        batch_size = number_latents
+        while True:
             try:
-                for start in tqdm(range(0, number_latents, batch_size)):
-                    rows = wT[start : start + batch_size]
-                    similarity_matrix = weight_matrix_normalized @ rows
-                    # remove nan values
-                    similarity_matrix = torch.nan_to_num(similarity_matrix, 0)
-                    indices, values = torch.topk(
-                        similarity_matrix, self.number_of_neighbours + 1, dim=1
-                    )
-                    neighbour_lists.update(
-                        {
-                            i
-                            + start: list(
-                                zip(indices[i].tolist()[1:], values[i].tolist()[1:])
-                            )
-                            for i in range(len(indices))
-                        }
-                    )
-                    del similarity_matrix
-                    torch.cuda.empty_cache()
-                done = True
-            except RuntimeError:  # Out of memory
-                batch_size = batch_size // 2
-                if batch_size < 2:
+                return self._top_k_similar(weight_matrix_normalized, batch_size)
+            except torch.cuda.OutOfMemoryError:
+                if batch_size == 1:
                     raise ValueError(
                         "Batch size is too small to compute similarity matrix. "
                         "You don't have enough memory."
                     )
+            # Retry outside of the except block, where the exception would still hold
+            # a reference to the tensors of the failed attempt
+            batch_size = batch_size // 2
+            torch.cuda.empty_cache()
 
+    def _top_k_similar(
+        self, normalized_weights: torch.Tensor, batch_size: int
+    ) -> dict[int, list[tuple[float, int]]]:
+        """
+        Get the most similar latents of each latent, `batch_size` latents at a time.
+        """
+        neighbour_lists = {}
+        for start in tqdm(range(0, len(normalized_weights), batch_size)):
+            rows = normalized_weights[start : start + batch_size]
+            # remove nan values
+            similarity_matrix = (rows @ normalized_weights.T).nan_to_num_(0)
+            values, indices = torch.topk(
+                similarity_matrix, self.number_of_neighbours + 1, dim=1
+            )
+            # Free it before the next batch allocates its own
+            del similarity_matrix
+            for i, (row_values, row_indices) in enumerate(
+                zip(values.tolist(), indices.tolist())
+            ):
+                neighbour_lists[start + i] = list(zip(row_values[1:], row_indices[1:]))
         return neighbour_lists
 
-    def _compute_cooccurrence_neighbours(self) -> dict[int, list[tuple[int, float]]]:
+    def _compute_cooccurrence_neighbours(self) -> dict[int, list[tuple[float, int]]]:
         """
         Compute neighbour lists based on feature co-occurrence in the dataset.
         If you run out of memory try reducing the token_batch_size
