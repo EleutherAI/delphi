@@ -15,9 +15,12 @@ def plot_firing_vs_f1(
     px = import_plotly()
     out_dir.mkdir(parents=True, exist_ok=True)
     for module, module_df in latent_df.groupby("module"):
-        module_df = module_df.copy()
+        # latent_df has one row per scored example; plot one point per latent and scorer
+        module_df = module_df.drop_duplicates(["score_type", "latent_idx"]).copy()
         module_df["firing_rate"] = module_df["firing_count"] / num_tokens
-        fig = px.scatter(module_df, x="firing_rate", y="f1_score", log_x=True)
+        fig = px.scatter(
+            module_df, x="firing_rate", y="f1_score", color="score_type", log_x=True
+        )
         fig.update_layout(
             xaxis_title="Firing rate", yaxis_title="F1 score", xaxis_range=[-5.4, 0]
         )
@@ -296,14 +299,16 @@ def get_agg_metrics(
 
 
 def add_latent_f1(latent_df: pd.DataFrame) -> pd.DataFrame:
+    """Add each latent's un-weighted F1 under each scorer to every example row."""
+    keys = ["score_type", "module", "latent_idx"]
     f1s = (
-        latent_df.groupby(["module", "latent_idx"])
+        latent_df.groupby(keys)
         .apply(
             lambda g: compute_classification_metrics(compute_confusion(g))["f1_score"]
         )
-        .reset_index(name="f1_score")  # <- naive (un-weighted) F1
+        .reset_index(name="f1_score")
     )
-    return latent_df.merge(f1s, on=["module", "latent_idx"])
+    return latent_df.merge(f1s, on=keys)
 
 
 def get_latent_accuracy(latent_df: pd.DataFrame) -> pd.DataFrame:

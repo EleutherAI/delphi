@@ -6,6 +6,7 @@ import torch
 
 from delphi.config import CacheConfig, ConstructorConfig, RunConfig, SamplerConfig
 from delphi.log.result_analysis import (
+    add_latent_f1,
     compute_auc,
     compute_confusion,
     get_agg_metrics,
@@ -382,3 +383,28 @@ def test_roc_curve_has_one_curve_per_scorer(monkeypatch, tmp_path):
         "fuzz (AUC=1.000)",
         None,
     ]
+
+
+def test_latent_f1_is_computed_per_scorer():
+    """A latent the detection scorer gets right and the fuzzing scorer gets wrong
+    must not be reported with one F1 that blends the two scorers' examples."""
+    rows = []
+    for score_type, correct in [("detection", True), ("fuzz", False)]:
+        for activating in [True, True, False, False]:
+            prediction = activating if correct else not activating
+            rows.append(
+                {
+                    "score_type": score_type,
+                    "module": "layers.0",
+                    "latent_idx": 0,
+                    "activating": activating,
+                    "prediction": float(prediction),
+                }
+            )
+
+    with_f1 = add_latent_f1(pd.DataFrame(rows))
+
+    f1 = with_f1.groupby("score_type")["f1_score"].unique()
+    assert list(f1["detection"]) == [1.0]
+    assert list(f1["fuzz"]) == [0.0]
+    assert len(with_f1) == len(rows)
