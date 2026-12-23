@@ -50,6 +50,10 @@ class SequenceSimulation(Serializable):
     uncalibrated_simulation: Optional["SequenceSimulation"] = None
     """The result of the simulation before calibration."""
 
+    failed: bool = False
+    """True when the simulator gave no usable prediction. The expected
+    activations are then zero placeholders, not a prediction."""
+
 
 @dataclass
 class ScoredSequenceSimulation(Serializable):
@@ -64,7 +68,7 @@ class ScoredSequenceSimulation(Serializable):
     simulation: SequenceSimulation
     """The simulation result."""
 
-    true_activations: list[int]
+    true_activations: list[float | int]
     """The actual neuron activations for comparison."""
 
     ev_correlation_score: float | str
@@ -96,6 +100,9 @@ class ScoredSimulation(Serializable):
     absolute_dev_explained_score: int
     """Absolute deviation explained score (always 0 for compatibility)."""
 
+    failed_count: int = 0
+    """Sequences whose simulation failed. They are left out of the correlation."""
+
 
 # === MODERN CLEAN TYPES ===
 
@@ -116,9 +123,10 @@ class SimulationResult:
 
     tokens: List[str]
     predicted_activations: List[float]
-    true_activations: List[int]
+    true_activations: list[float | int]
     correlation: float
     quantile: int
+    failed: bool = False
 
 
 @dataclass
@@ -131,14 +139,17 @@ class AggregateResult:
         correlation: Pearson correlation computed over all tokens from all
             sequences in the group (concatenated), not an average of per-sequence
             correlations.
-        sequence_count: Number of sequences included in the group.
+        sequence_count: Number of sequences in the group, including failed ones.
         sequences: The per-sequence results that were aggregated.
+        failed_count: Sequences whose simulation failed; they are not part of
+            ``correlation``.
     """
 
     quantile: int  # -1 for "overall", 0+ for actual quantiles
     correlation: float
     sequence_count: int
     sequences: List[SimulationResult]
+    failed_count: int = 0
 
 
 # === CONVERSION FUNCTIONS ===
@@ -177,6 +188,7 @@ def convert_to_legacy_format(results: List[AggregateResult]) -> List[ScoredSimul
                 distribution_values=[],  # Empty - not used in simplified version
                 distribution_probabilities=[],  # Empty - not used in simplified version
                 uncalibrated_simulation=None,
+                failed=seq.failed,
             )
 
             # Convert correlation to serializable format
@@ -213,6 +225,7 @@ def convert_to_legacy_format(results: List[AggregateResult]) -> List[ScoredSimul
             ev_correlation_score=aggregate_correlation,
             rsquared_score=0,
             absolute_dev_explained_score=0,
+            failed_count=aggregate.failed_count,
         )
         legacy_results.append(legacy_result)
 
