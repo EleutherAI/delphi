@@ -205,9 +205,9 @@ class LatentDataset:
         Returns:
             torch.Tensor: The tokenized dataset.
         """
-        if not hasattr(self, "tokens"):
+        if self.tokens is None:
             self.tokens = load_tokenized_data(
-                self.cache_config["ctx_len"],
+                self.cache_config["cache_ctx_len"],
                 self.tokenizer,  # type: ignore
                 self.cache_config["dataset_repo"],
                 self.cache_config["dataset_split"],
