@@ -1,8 +1,6 @@
 import asyncio
 from dataclasses import dataclass
 
-import torch
-
 from delphi.explainers.default.prompts import SYSTEM_CONTRASTIVE
 from delphi.explainers.explainer import Explainer, ExplainerResult, Response
 from delphi.latents.latents import ActivatingExample, LatentRecord, NonActivatingExample
@@ -34,14 +32,6 @@ class ContrastiveExplainer(Explainer):
         non_activating_examples = []
         if len(record.not_active) > 0:
             non_activating_examples = record.not_active[: self.max_non_activating]
-
-            # Ensure non-activating examples have normalized activations for consistency
-            for example in non_activating_examples:
-                if example.normalized_activations is None:
-                    # Use zeros for non-activating examples
-                    example.normalized_activations = torch.zeros_like(
-                        example.activations
-                    )
 
         # Combine examples for the prompt
         combined_examples = activating_examples + non_activating_examples
