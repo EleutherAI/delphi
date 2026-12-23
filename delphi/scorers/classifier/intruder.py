@@ -34,13 +34,16 @@ class IntruderSentence:
 class IntruderResult:
     """
     Result of an intruder experiment.
+
+    When the scorer model gave no usable answer, ``prediction`` and ``correct``
+    are ``None``: the sample was not judged, so it is neither right nor wrong.
     """
 
     interpretation: str = ""
     sample: IntruderSentence | None = None
-    prediction: int = 0
+    prediction: int | None = None
     correct_index: int = -1
-    correct: bool = False
+    correct: bool | None = None
 
 
 class IntruderScorer(Classifier):
@@ -329,8 +332,8 @@ class IntruderScorer(Classifier):
             interpretation, prediction = self._parse(response.text)
         except Exception as e:
             logger.error(str(e))
-            # default result is a error
-            return IntruderResult()
+            # no usable answer: keep the sample, leave prediction and correct unset
+            return IntruderResult(sample=sample, correct_index=sample.intruder_index)
 
         # check that the only prediction is the intruder
         correct = prediction == sample.intruder_index
