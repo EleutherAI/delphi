@@ -272,11 +272,14 @@ class ExampleEmbeddingScorer(Scorer):
                     if e.quantile == negative_query.distance
                 ]
                 if len(negative_examples) > 10:
-                    negative_examples = self.random.sample(negative_examples, 10)
+                    negative_examples = self.random.sample(negative_examples, 11)
                 negative_examples_str = [
                     _prepare_text(e, n_incorrect=0, threshold=0.3, highlighted=True)[0]
                     for e in negative_examples
                 ]
+                # if one example is the same as the negative query, remove it
+                if negative_query_str in negative_examples_str:
+                    negative_examples_str.remove(negative_query_str)
 
             batch = Batch(
                 negative_examples=negative_examples_str,
