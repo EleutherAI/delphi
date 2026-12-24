@@ -1,11 +1,13 @@
+import numpy as np
 import pytest
 import torch
 from transformers import PreTrainedTokenizer
 
 from delphi.config import ConstructorConfig
-from delphi.latents import Latent, LatentRecord
+from delphi.latents import ActivatingExample, Latent, LatentRecord
 from delphi.latents.constructors import (
     constructor,
+    faiss_non_activation_windows,
     pool_centered_activation_windows,
     random_non_activating_windows,
 )
@@ -143,3 +145,39 @@ def test_centered_windows_keep_activations_of_neighbouring_edge_windows():
     )
     assert token_windows.tolist() == [[2, 3, 4, 5], [5, 6, 7, 8]]
     assert activation_windows.tolist() == [[0, 2, 0, 5], [5, 0, 0, 3]]
+
+
+def test_faiss_cache_is_not_shared_between_latents(monkeypatch, tmp_path):
+    import importlib
+
+    module = importlib.import_module("delphi.latents.constructors")
+
+    class Embedder:
+        def encode(self, texts, **kwargs):
+            return np.array([[float(text[0])] for text in texts], dtype=np.float32)
+
+    monkeypatch.setattr(module, "get_model", lambda name: Embedder())
+    monkeypatch.delenv("DELPHI_CACHE_DIR", raising=False)
+
+    # Window i holds the token i. Both latents are inactive in 9 of the 10 windows and
+    # share the first, middle and last of them.
+    tokens = torch.arange(10).unsqueeze(1).expand(10, 2).contiguous()
+    query = record([])
+    query.examples = [ActivatingExample(torch.tensor([3, 3]), torch.ones(2))]
+
+    def hard_negative(active_window):
+        (example,) = faiss_non_activation_windows(
+            available_indices=torch.tensor(
+                [i for i in range(10) if i != active_window]
+            ),
+            record=query,
+            tokens=tokens,
+            ctx_len=2,
+            tokenizer=Tokenizer(),
+            n_not_active=1,
+            cache_dir=str(tmp_path),
+        )
+        return example.tokens.tolist()
+
+    assert hard_negative(active_window=1) == [3, 3]
+    assert hard_negative(active_window=4) == [3, 3]

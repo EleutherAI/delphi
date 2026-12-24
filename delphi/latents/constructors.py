@@ -346,27 +346,15 @@ def create_token_key(tokens_tensor, ctx_len):
     Returns:
         A string key
     """
-    h = hashlib.md5()
-    total_tokens = 0
-
-    # Process a sample of elements (first, middle, last)
-    num_samples = len(tokens_tensor)
-    indices_to_hash = (
-        [0, num_samples // 2, -1] if num_samples >= 3 else range(num_samples)
-    )
-
-    for idx in indices_to_hash:
-        if 0 <= idx < num_samples or (idx == -1 and num_samples > 0):
-            # Convert tensor to bytes and hash it
-            token_bytes = tokens_tensor[idx].cpu().numpy().tobytes()
-            h.update(token_bytes)
-            total_tokens += len(tokens_tensor[idx])
+    # Hash every window: latents that are inactive in the same number of windows often
+    # share the first, middle and last one, and would load each other's embeddings
+    h = hashlib.md5(tokens_tensor.cpu().numpy().tobytes())
 
     # Add collection shape to make collisions less likely
     shape_str = f"{tokens_tensor.shape}"
     h.update(shape_str.encode())
 
-    return f"{h.hexdigest()[:12]}_items{num_samples}_{ctx_len}"
+    return f"{h.hexdigest()[:12]}_items{len(tokens_tensor)}_{ctx_len}"
 
 
 def faiss_non_activation_windows(
