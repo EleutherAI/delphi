@@ -312,19 +312,20 @@ class LatentDataset:
 
     def _load_all_data(self, raw_dir: os.PathLike, modules: list[str]):
         """For each module, load all locations and activations"""
-        all_data = {}
-        for buffer in self.buffers:
-            module = buffer.module_path
-            if module not in all_data:
-                all_data[module] = {}
-            temp_latents = buffer.latents
-            # we remove the filter on latents
-            buffer.latents = None
-            latents, locations, activations = buffer.load_data_per_latent()
-            # we restore the filter on latents
-            buffer.latents = temp_latents
-            for latent, location, activation in zip(latents, locations, activations):
-                all_data[module][latent.item()] = ActivationData(location, activation)
+        all_data: dict[str, dict[int, ActivationData] | None] = {}
+        for module in modules:
+            module_data: dict[int, ActivationData] = {}
+            for start, end in self._edges(raw_dir, module):
+                path = f"{raw_dir}/{module}/{start}_{end}.safetensors"
+                buffer = TensorBuffer(path, module)
+                latents, locations, activations = buffer.load_data_per_latent()
+                for latent, location, activation in zip(
+                    latents, locations, activations
+                ):
+                    module_data[int(latent.item())] = ActivationData(
+                        location, activation
+                    )
+            all_data[module] = module_data
         return all_data
 
     def __iter__(self):
