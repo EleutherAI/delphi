@@ -184,9 +184,9 @@ def test_example_embedding_internal_batch_creation(monkeypatch):
             _make_activating_example("T1", quantile=1),
         ],
         test=[
-            _make_activating_example("Q0", quantile=0),
-            _make_activating_example("Q1", quantile=1),
-            _make_activating_example("Q2", quantile=2),
+            _make_activating_example(f"Q{quantile}{i}", quantile=quantile)
+            for quantile in range(3)
+            for i in range(2)
         ],
         not_active=[
             _make_non_activating_example("N0", distance=0.1),
@@ -207,3 +207,6 @@ def test_example_embedding_internal_batch_creation(monkeypatch):
         assert batch.distance_negative_query in {0, 1, 2}
         assert len(batch.negative_examples) > 0
         assert isinstance(batch.positive_examples, list)
+        # a query is never compared with itself
+        assert batch.negative_query not in batch.negative_examples
+        assert batch.positive_query not in batch.positive_examples
