@@ -155,9 +155,16 @@ async def explanation_loader(
 async def random_explanation_loader(
     record: LatentRecord, explanation_dir: str
 ) -> ExplainerResult:
-    explanations = [f for f in os.listdir(explanation_dir) if f.endswith(".txt")]
-    if str(record.latent) in explanations:
-        explanations.remove(str(record.latent))
+    # Leave out the latent's own explanation: it is not a random one.
+    own_explanation = f"{record.latent}.txt"
+    explanations = [
+        f
+        for f in os.listdir(explanation_dir)
+        if f.endswith(".txt") and f != own_explanation
+    ]
+    if not explanations:
+        logger.info(f"No other explanation found for {record.latent}")
+        return ExplainerResult(record=record, explanation="No explanation found")
     random_explanation = random.choice(explanations)
     async with aiofiles.open(f"{explanation_dir}/{random_explanation}", "r") as f:
         explanation = json.loads(await f.read())

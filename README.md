@@ -253,9 +253,9 @@ examples to make this split. Search is applied to the record as a whole; the
 standard pipeline's `max_concurrent` is not a candidate-search concurrency setting.
 
 For custom pipelines, `explanation_loader` reads a feature's saved explanation;
-`random_explanation_loader` samples a saved explanation from a directory. Random
-sampling is not a guarantee that every feature receives a different explanation,
-so enforce that separately when constructing a strict shuffled-explanation control.
+`random_explanation_loader` samples the saved explanation of another feature from a
+directory. Two features can still receive the same explanation, so enforce that
+separately when constructing a strict shuffled-explanation control.
 
 ### External servers
 
