@@ -364,9 +364,10 @@ class LatentCache:
                 # Optimization to reduce the max value to enable a smaller dtype
                 masked_locations[:, 2] = masked_locations[:, 2] - start.item()
 
+                # A split is empty if none of its latents fired
                 if (
-                    masked_locations[:, 2].max() < 2**16
-                    and masked_locations[:, 0].max() < 2**16
+                    masked_locations[:, 2].max(initial=0) < 2**16
+                    and masked_locations[:, 0].max(initial=0) < 2**16
                 ):
                     masked_locations = masked_locations.astype(np.uint16)
                 else:

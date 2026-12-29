@@ -3,7 +3,11 @@ import os
 from typing import Any
 
 import numpy as np
+import torch
 from safetensors.numpy import load_file
+
+from delphi.latents.cache import LatentCache
+from delphi.latents.loader import TensorBuffer
 
 
 def test_latent_locations(cache_setup: dict[str, Any]):
@@ -18,6 +22,25 @@ def test_latent_locations(cache_setup: dict[str, Any]):
     assert max_values[0] == 5, "Expected first dimension max value to be 5"
     assert max_values[1] == 15, "Expected token ids to go up to 15"
     assert max_values[2] > 32700, "Expected latent dimension around 32768"
+
+
+def test_save_splits_when_a_split_has_no_active_latents(tmp_path):
+    """
+    Test that a split where nothing fired is saved, and loads back as empty.
+    """
+    cache = LatentCache(model=None, hookpoint_to_sparse_encode={}, batch_size=1)
+    cache.width = 4
+    latents = torch.zeros(1, 3, 4)
+    latents[0, 1, 0] = 1.0
+    cache.cache.add(latents, torch.tensor([[5, 6, 7]]), 0, "layer")
+    cache.cache.save()
+
+    cache.save_splits(n_splits=2, save_dir=tmp_path)
+
+    active = list(TensorBuffer(str(tmp_path / "layer" / "0_1.safetensors"), "layer"))
+    empty = list(TensorBuffer(str(tmp_path / "layer" / "2_3.safetensors"), "layer"))
+    assert [data.latent.latent_index for data in active] == [0]
+    assert empty == []
 
 
 def test_split_files_created(cache_setup: dict[str, Any]):
