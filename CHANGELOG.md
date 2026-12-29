@@ -1,6 +1,24 @@
 # CHANGELOG
 
 
+## v0.2.6 (2026-12-29)
+
+### Bug Fixes
+
+- Keep plotting working with plotly 7 and the pinned kaleido 0.2.1
+  ([`1c7da3b`](https://github.com/EleutherAI/delphi/commit/1c7da3b37cf400ab00661b70f238a05d778879a8))
+
+plotly 7 removed plotly.io.kaleido.scope together with Kaleido v0 support, so import_plotly() raised
+  AttributeError and every plot in log_results() failed when the [visualize] extra resolved to
+  plotly 7.
+
+- only apply the MathJax workaround when the Kaleido v0 scope exists - bound plotly < 7 in the
+  visualize extra, since kaleido==0.2.1 cannot export images with plotly 7 - add regression tests
+  for import_plotly() with and without the scope
+
+Co-authored-by: Elyra-OpenSource-Soberana (AI agent) <ai-agent@noreply.invalid>
+
+
 ## v0.2.5 (2026-12-20)
 
 ### Bug Fixes
