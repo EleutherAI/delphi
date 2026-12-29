@@ -40,7 +40,8 @@ dev = [
 ]
 visualize = [
     "kaleido==0.2.1",
-    "plotly>=5.0.0rc2",
+    # plotly 7 dropped Kaleido v0 support; kaleido==0.2.1 needs plotly < 7
+    "plotly>=5.0.0rc2,<7",
     "pandas",
     "ipywidgets"
 ]
