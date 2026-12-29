@@ -542,7 +542,8 @@ def generate_statistics_cache(
 
 @torch.inference_mode()
 def check_single_feature(activation_group, token_group):
-    sorted_activation_group, sorted_indices = activation_group.sort()
+    # Strongest activations first
+    sorted_activation_group, sorted_indices = activation_group.sort(descending=True)
     sorted_token_group = token_group[sorted_indices]
 
     number_activations = sorted_activation_group.shape[0]
@@ -552,7 +553,7 @@ def check_single_feature(activation_group, token_group):
     wanted_tokens = sorted_token_group[:num_elements]
 
     # Check how many of them are exactly the same
-    _, unique_counts = torch.unique_consecutive(wanted_tokens, return_counts=True)
+    _, unique_counts = torch.unique(wanted_tokens, return_counts=True)
 
     max_count = unique_counts.max()
     maybe_single_token = False
@@ -566,7 +567,7 @@ def check_single_feature(activation_group, token_group):
     top_50_percent = sorted_token_group[:n_top]
     sampled_indices = torch.randperm(top_50_percent.shape[0])[:num_samples]
     sampled_tokens = top_50_percent[sampled_indices]
-    _, unique_counts = torch.unique_consecutive(sampled_tokens, return_counts=True)
+    _, unique_counts = torch.unique(sampled_tokens, return_counts=True)
 
     max_count = unique_counts.max()
     other_maybe_single_token = max_count > 0.75 * num_samples

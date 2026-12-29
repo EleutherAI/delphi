@@ -3,7 +3,11 @@ import os
 from typing import Any
 
 import numpy as np
+import pytest
+import torch
 from safetensors.numpy import load_file
+
+from delphi.latents.cache import check_single_feature, generate_statistics_cache
 
 
 def test_latent_locations(cache_setup: dict[str, Any]):
@@ -73,3 +77,58 @@ def test_config_file(cache_setup: dict[str, Any]):
     assert config["batch_size"] == cache_cfg.batch_size, "Config batch_size mismatch"
     assert config["cache_ctx_len"] == cache_cfg.cache_ctx_len, "ctx_len mismatch"
     assert config["n_tokens"] == cache_cfg.n_tokens, "Config n_tokens mismatch"
+
+
+def interleave(n: int, every: int, common: int = 7) -> torch.Tensor:
+    """`n` tokens which are all `common`, except for one in `every`."""
+    tokens = torch.full((n,), common)
+    tokens[every - 1 :: every] = torch.arange(100, 100 + n // every)
+    return tokens
+
+
+@pytest.mark.parametrize(
+    "strong_tokens, weak_tokens, expected",
+    [
+        # (weak, strong) single token latent
+        pytest.param(torch.full((200,), 7), torch.arange(200), (0, 1), id="strong"),
+        pytest.param(torch.arange(200), torch.full((200,), 7), (0, 0), id="weakest"),
+        # 95% of the activations are on one token, but not next to each other
+        pytest.param(interleave(200, 20), torch.arange(200), (0, 1), id="spread"),
+        # Only the 50 strongest activations are on one token
+        pytest.param(
+            torch.cat([torch.full((50,), 7), torch.arange(150)]),
+            torch.arange(200),
+            (1, 0),
+            id="top_only",
+        ),
+    ],
+)
+def test_check_single_feature(strong_tokens, weak_tokens, expected):
+    """Single token latents are determined by their strongest activations."""
+    torch.manual_seed(0)
+    tokens = torch.cat([strong_tokens, weak_tokens])
+    activations = torch.linspace(10, 1, len(tokens))
+    # Activations are cached in the order of the dataset
+    order = torch.randperm(len(tokens))
+
+    assert check_single_feature(activations[order], tokens[order]) == expected
+
+
+def test_single_token_statistics():
+    """Latent 0 fires on token 7, and weakly on others. Latent 1 only on others."""
+    tokens = torch.arange(1000, 1400).reshape(4, 100)
+    tokens[:, ::2] = 7
+    batch, position = torch.meshgrid(torch.arange(4), torch.arange(100), indexing="ij")
+    batch, position = batch.flatten(), position.flatten()
+    is_common = position % 2 == 0
+    latent_0 = torch.where(is_common, 5.0, 1.0)
+    everywhere = torch.stack([batch, position, torch.zeros_like(batch)], dim=1)
+    elsewhere = everywhere[~is_common] + torch.tensor([0, 0, 1])
+    locations = torch.cat([everywhere, elsewhere])
+    activations = torch.cat([latent_0, torch.ones(len(elsewhere))])
+
+    statistics = generate_statistics_cache(tokens, locations, activations, width=4)
+
+    assert statistics.frac_alive == 0.5
+    assert statistics.frac_strong_single_token == 0.5
+    assert statistics.frac_weak_single_token == 0
