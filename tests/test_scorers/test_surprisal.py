@@ -47,5 +47,5 @@ def test_kv_cache_losses_match_full_forward(
             reduction="none",
         )
         torch.testing.assert_close(
-            torch.tensor(text_losses[: len(ids) - 1]), expected, atol=1e-4, rtol=0
+            torch.tensor(text_losses), expected, atol=1e-4, rtol=0
         )
